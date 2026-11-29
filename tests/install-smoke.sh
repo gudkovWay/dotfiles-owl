@@ -15,6 +15,11 @@ fail() { printf 'FAIL (install-smoke): %s\n' "$1" >&2; exit 1; }
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-owl-install-smoke.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
+SOURCE_REPO="$TMP/repo"
+git clone --shared "$REPO" "$SOURCE_REPO" >/dev/null 2>&1 ||
+  fail 'could not create isolated primary checkout'
+cp "$REPO/install.sh" "$SOURCE_REPO/install.sh"
+REPO="$SOURCE_REPO"
 
 FAKE_HOME="$TMP/home"
 FAKE_CONFIG="$FAKE_HOME/.config"

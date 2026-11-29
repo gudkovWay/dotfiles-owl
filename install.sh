@@ -8,9 +8,20 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PRIMARY_REPO="$(git -C "$REPO" worktree list --porcelain | awk '$1 == "worktree" && !found { print substr($0, 10); found = 1 }')"
+if [[ -z $PRIMARY_REPO || $REPO != "$PRIMARY_REPO" ]]; then
+  echo "refusing install from linked worktree: run the installer from $PRIMARY_REPO" >&2
+  exit 2
+fi
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
 DRY=false
-[[ ${1:-} == --dry-run ]] && DRY=true
+ADOPT=false
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY=true ;;
+    --adopt) ADOPT=true ;;
+  esac
+done
 
 link() {                       # link <источник в репе> <куда>
   local src="$REPO/$1" dst="$2"
@@ -18,6 +29,14 @@ link() {                       # link <источник в репе> <куда>
     echo "skip  $1 — нет в репозитории"; return
   fi
   if [[ -e $dst && ! -L $dst ]]; then
+    if $ADOPT && [[ -f $src && -f $dst ]] && cmp -s "$src" "$dst"; then
+      $DRY && { echo "adopt $dst -> $src"; return; }
+      rm "$dst"
+      mkdir -p "$(dirname "$dst")"
+      ln -s "$src" "$dst"
+      echo "adopt $dst"
+      return
+    fi
     echo "WARN  $dst — настоящий файл, не ссылка; пропускаю, разберись руками"
     return
   fi

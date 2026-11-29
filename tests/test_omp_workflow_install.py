@@ -1,5 +1,6 @@
 """Install authored OMP defaults without accessing the owner's live profile."""
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,6 +16,15 @@ class WorkflowInstallTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix='omp-workflow-install-')
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name) / 'home'
+        self.root = Path(temporary.name) / 'repo'
+        result = subprocess.run(
+            ['git', 'clone', '--shared', str(ROOT), str(self.root)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        shutil.copy2(ROOT / 'install.sh', self.root / 'install.sh')
         self.agent = self.home / '.omp/agent'
         self.agent.mkdir(parents=True)
         self.commands = Path(temporary.name) / 'bin'
@@ -35,7 +45,7 @@ class WorkflowInstallTests(unittest.TestCase):
             (self.agent / name).write_bytes(content)
 
     def install(self):
-        result = subprocess.run(['bash', str(ROOT / 'install.sh')],
+        result = subprocess.run(['bash', str(self.root / 'install.sh')],
                                 env=self.environment, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         for name, content in self.protected.items():
@@ -50,7 +60,7 @@ class WorkflowInstallTests(unittest.TestCase):
                      'skills/ponytail/SKILL.md', 'skills/write-a-skill/SKILL.md'):
             path = self.agent / name
             self.assertTrue(path.is_symlink(), name)
-            self.assertEqual(path.resolve(), (ROOT / 'omp' / name).resolve())
+            self.assertEqual(path.resolve(), (self.root / 'omp' / name).resolve())
         bundle = self.agent / 'skill-bundles/superpowers'
         self.assertEqual(sorted(path.name for path in bundle.iterdir()), sorted(METHODS))
         for name in METHODS:
@@ -76,6 +86,51 @@ class WorkflowInstallTests(unittest.TestCase):
             self.assertFalse(path.is_symlink(), name)
             self.assertEqual(path.read_bytes(), content, name)
 
+
+
+    def test_adopt_identical_file_replaces_local_copy_with_link(self):
+        path = self.agent / 'lsp.json'
+        source = self.root / 'omp/lsp.json'
+        path.write_bytes(source.read_bytes())
+        result = subprocess.run(
+            ['bash', str(self.root / 'install.sh'), '--adopt'],
+            env=self.environment,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(path.resolve(), source.resolve())
+    def test_linked_worktree_install_is_refused(self):
+        linked = Path(tempfile.mkdtemp(prefix='omp-worktree-'))
+        linked.rmdir()
+        result = subprocess.run(
+            ['git', '-C', str(self.root), 'worktree', 'add', '--detach', str(linked), 'HEAD'],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.addCleanup(
+            lambda: subprocess.run(
+                ['git', '-C', str(self.root), 'worktree', 'remove', '--force', str(linked)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        )
+        shutil.copy2(self.root / 'install.sh', linked / 'install.sh')
+        environment = {**self.environment, 'HOME': str(self.home / 'linked')}
+        result = subprocess.run(
+            ['bash', str(linked / 'install.sh'), '--dry-run'],
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('refusing install from linked worktree', result.stderr)
 
 if __name__ == '__main__':
     unittest.main()
