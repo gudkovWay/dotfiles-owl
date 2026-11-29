@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Run a finite native selection and write a source-bound verification receipt."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from feature_finalize import GUARD, source_key, test_commands, test_environment, checked, verification_policy_key
+from verification_receipt import receipt_dir, write_receipt
+
+sys.path.insert(0, str(HERE.parent))
+from dev_support import ensure_environment
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('layer', choices=('admin', 'common', 'form', 'merchant', 'provider'))
+    parser.add_argument('files', nargs='+', help='existing repository-relative test files')
+    args = parser.parse_args()
+    root = Path(subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], text=True).strip()).resolve()
+    if not (root / '.git').is_file():
+        parser.error('select the owned linked worktree before preparing tests')
+    try:
+        commands = test_commands(root, [vars(args)])
+    except RuntimeError as error:
+        parser.error(str(error))
+    for file in args.files:
+        if not (root / file).resolve().is_relative_to(root):
+            parser.error('test resolves outside the worktree: ' + file)
+    os.chdir(root)
+    ensure_environment(args.layer + '-tests')
+    environment = test_environment()
+    checks = []
+    for number, (_layer, command) in enumerate(commands):
+        suffix = f'{os.getpid()}-{time.time_ns()}'
+        report = receipt_dir(root) / f'test-{number}-{suffix}.json'
+        log = receipt_dir(root) / f'test-{number}-{suffix}.log'
+        actual = [str(GUARD), '--need', '3G', '--wait', '60', '--exclusive-key', str(root), '--', *command,
+                  '--reporter=json', '--outputFile=' + str(report)]
+        proof = checked(root, actual, log, environment, report=report)
+        data = json.loads(report.read_text())
+        proof.update(report=str(report), report_sha256=hashlib.sha256(report.read_bytes()).hexdigest(),
+                     tests=data['numTotalTests'])
+        checks.append({'selection': {'name': f'test-{number}', 'command': actual}, 'proof': proof})
+    receipt = write_receipt(root, 'test', source_key(root), environment, checks, verification_policy_key(root))
+    print(f'wt test: passed; receipt: {receipt}')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(error.returncode if error.returncode >= 0 else 128 - error.returncode)

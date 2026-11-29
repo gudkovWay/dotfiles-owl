@@ -5,14 +5,12 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import tomllib
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
 
 
 def environment_module():
@@ -43,12 +41,12 @@ class ToolchainTests(unittest.TestCase):
                                  'JSON.stringify({version:process.version,path:process.execPath})'],
                                 capture_output=True, text=True, check=True, timeout=10)
         data = json.loads(result.stdout)
-        self.assertTrue(data['version'].startswith('v24.'))
-        self.assertIn('node-v24.11.0-linux-x64/bin/node', data['path'])
+        self.assertEqual(data['version'], 'v24.22.3')
+        self.assertEqual(Path(data['path']), Path.home() / '.local/share/worktrunk/node-v24.22.3-linux-x64/bin/node')
         self.assertEqual(os.environ['PATH'], before)
         result = subprocess.run([str(ROOT / 'p2p-frontend/toolchain'), 'npm', '--version'],
                                 capture_output=True, text=True, check=True, timeout=10)
-        self.assertRegex(result.stdout, r'^\d+\.\d+\.\d+')
+        self.assertEqual(result.stdout.strip(), '11.19.1')
 
     def test_only_p2p_aliases_select_the_project_toolchain(self):
         config = ROOT.parent / 'worktrunk-config.toml'
@@ -57,7 +55,7 @@ class ToolchainTests(unittest.TestCase):
         data = tomllib.loads(config.read_text())
         p2p = data['projects']['gitlab.psclp.org/common/frontend/frontend']['aliases']
         ecom = data['projects']['gitlab.psclp.org/ecom/frontend/frontend']['aliases']
-        for name in ('env', 'ui', 'dev', 'typecheck', 'finalize', 'commit'):
+        for name in ('env', 'ui', 'dev', 'test', 'typecheck', 'finalize', 'commit'):
             self.assertTrue(p2p[name].startswith('/home/q/.config/worktrunk/projects/p2p-frontend/toolchain '), name)
         self.assertTrue(all('/toolchain ' not in value for value in ecom.values()))
 

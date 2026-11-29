@@ -1,0 +1,12 @@
+schema = 1
+
+[defaults]
+thinking = "low"
+service_tier = "fast"
+fallback = false
+
+[review]
+model = "openai-codex/gpt-6.2-astra"
+
+[refactor]
+model = "openai-codex/gpt-6.2-astra"

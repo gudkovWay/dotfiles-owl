@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Native app typecheck with a fixed shared-guard reservation and kernel metrics."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,11 @@ import resource
 import subprocess
 import sys
 import time
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from feature_finalize import source_key, typecheck_environment, verification_policy_key
+from verification_receipt import receipt_dir, write_receipt
 
 APPS = ('payscrow-admin', 'payscrow-form', 'payscrow-merchant', 'payscrow-provider',
         'lucky-admin', 'lucky-form', 'lucky-merchant', 'exchange-form')
@@ -31,23 +37,36 @@ def main():
         command += ['--', sys.executable, str(Path(__file__).resolve()), args.app, '--inside']
         os.execv(GUARD, command)
 
-    # Do not let --inside become an uncapped alternate entrypoint.
     subprocess.run([GUARD, '--check-inside'], check=True)
     relative = Path('/proc/self/cgroup').read_text().strip().split('::', 1)[1]
     cgroup = Path('/sys/fs/cgroup') / relative.lstrip('/')
     before = dict(line.split() for line in (cgroup / 'memory.events').read_text().splitlines())
     started = time.monotonic()
+    environment = typecheck_environment()
     result = subprocess.run(['bash', 'scripts/typecheck-app.sh', args.app, '0'],
-                            env={**os.environ, 'NODE_ENV': 'test', 'CONSOLA_LEVEL': '0'})
+                            env=environment, capture_output=True, text=True)
+    output = result.stdout + result.stderr
+    if output:
+        sys.stdout.write(output)
+        sys.stdout.flush()
     usage = resource.getrusage(resource.RUSAGE_CHILDREN)
     after = dict(line.split() for line in (cgroup / 'memory.events').read_text().splitlines())
-    print(json.dumps({'app': args.app, 'exit': result.returncode,
-                      'elapsed_seconds': round(time.monotonic() - started, 2),
-                      'cpu_seconds': round(usage.ru_utime + usage.ru_stime, 2),
-                      'max_process_rss_bytes': usage.ru_maxrss * 1024,
-                      'scope_peak_bytes': int((cgroup / 'memory.peak').read_text()),
-                      'memory_events_delta': {key: int(value) - int(before[key]) for key, value in after.items()}},
-                     ensure_ascii=False), flush=True)
+    metrics = {'app': args.app, 'exit': result.returncode,
+               'elapsed_seconds': round(time.monotonic() - started, 2),
+               'cpu_seconds': round(usage.ru_utime + usage.ru_stime, 2),
+               'max_process_rss_bytes': usage.ru_maxrss * 1024,
+               'scope_peak_bytes': int((cgroup / 'memory.peak').read_text()),
+               'memory_events_delta': {key: int(value) - int(before[key]) for key, value in after.items()}}
+    print(json.dumps(metrics, ensure_ascii=False), flush=True)
+    if result.returncode == 0:
+        log = receipt_dir(root) / f'typecheck-{args.app}-{os.getpid()}-{time.time_ns()}.log'
+        log.write_text(output + json.dumps(metrics, ensure_ascii=False) + '\n')
+        outer = [sys.executable, str(Path(__file__).resolve()), args.app]
+        proof = {'command': outer, 'exit': 0, 'log': str(log),
+                 'sha256': hashlib.sha256(log.read_bytes()).hexdigest()}
+        write_receipt(root, 'typecheck', source_key(root), environment,
+                      [{'selection': {'name': 'typecheck-' + args.app, 'command': outer}, 'proof': proof}],
+                      verification_policy_key(root))
     return result.returncode if result.returncode >= 0 else 128 - result.returncode
 
 

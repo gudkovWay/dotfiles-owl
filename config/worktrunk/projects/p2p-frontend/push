@@ -1,5 +1,6 @@
 #!/bin/sh
-# Authorized publication, followed by safe first-time PSC stand provisioning.
+# Authorized branch publication only; PSC stand provisioning is wt stand -- --ensure.
 set -eu
-dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-exec python3 "$dir/stand" push "$@"
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec python3 "$here/push.py" "$@"

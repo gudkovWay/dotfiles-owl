@@ -1,0 +1,8 @@
+disabledProviders:
+  - agents
+  - agents-md
+skills:
+  customDirectories:
+    - /home/q/.omp/agent/skill-bundles/superpowers
+    - /home/q/.agents/shared/latent-spaces-brag/skills
+    - /home/q/.agents/skills

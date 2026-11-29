@@ -1,7 +1,8 @@
 #!/bin/sh
-# P2P CI uses node:24-bookworm. Reuse the installed Node 24 without changing host PATH.
+# Worktrunk owns this pinned runtime; do not inherit system or editor Node.
+# nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz · SHA256 4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
 set -eu
-bin=/home/q/.local/share/zed/node/node-v24.11.0-linux-x64/bin
+bin=/home/q/.local/share/worktrunk/node-v24.22.3-linux-x64/bin
 if [ ! -x "$bin/node" ] || [ ! -x "$bin/npm" ]; then
   echo 'p2p-toolchain: installed Node 24/npm missing; no install or host fallback performed' >&2
   exit 1
@@ -9,7 +10,7 @@ fi
 PATH="$bin:$PATH"
 export PATH
 case "$(node --version)" in
-  v24.*) ;;
-  *) echo 'p2p-toolchain: expected Node 24; command not started' >&2; exit 1 ;;
+  v24.22.3) ;;
+  *) echo 'p2p-toolchain: expected Node 24.22.3; command not started' >&2; exit 1 ;;
 esac
 exec "$@"

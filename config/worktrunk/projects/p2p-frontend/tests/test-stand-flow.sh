@@ -305,7 +305,16 @@ class StandFlow(unittest.TestCase):
         self.assertEqual(self.subject.plan()['roles'], ['admin', 'merchant'])
 
     def test_force_and_other_branch_publication_are_refused_before_git_push(self):
-        for args in (['--force', 'origin', self.branch], ['origin', 'dev']):
+        ref = 'refs/heads/' + self.branch
+        sha = git(self.tree, 'rev-parse', 'HEAD')
+        for args in (
+                ['--force', 'origin', self.branch],
+                ['--force-with-lease', 'origin', self.branch],
+                ['--force-with-lease=' + ref, 'origin', self.branch],
+                ['--force-with-lease=' + ref + ':abc', 'origin', self.branch],
+                ['--force-with-lease=' + ref + ':' + '0' * 40, 'origin', self.branch],
+                ['--force-with-lease=refs/heads/dev:' + sha, 'origin', self.branch],
+                ['origin', 'dev']):
             result = subprocess.run(['sh', str(stand.HERE / 'push'), *args],
                                     cwd=self.tree, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
@@ -343,6 +352,28 @@ class StandFlow(unittest.TestCase):
                                 cwd=self.tree, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(git(remote, 'rev-parse', 'refs/heads/' + self.branch), before)
+        self.assertFalse((self.tree / '.superpowers/stand/state.json').exists())
+
+    def test_exact_lease_rewrites_task_and_stale_lease_preserves_remote(self):
+        remote = self.root / 'remote.git'
+        git(self.repo, 'init', '--bare', '-q', str(remote))
+        git(self.repo, 'remote', 'add', 'fixture', str(remote))
+        old = git(self.tree, 'commit-tree', 'HEAD^{tree}', '-p', 'origin/dev', '-m', 'published sibling')
+        ref = 'refs/heads/' + self.branch
+        git(self.tree, 'push', 'fixture', old + ':' + ref)
+        head = git(self.tree, 'rev-parse', 'HEAD')
+        stale = git(self.tree, 'rev-parse', 'origin/dev')
+        plain = subprocess.run(['sh', str(stand.HERE / 'push'), 'fixture', self.branch],
+                               cwd=self.tree, capture_output=True, text=True)
+        self.assertNotEqual(plain.returncode, 0)
+        self.assertEqual(git(remote, 'rev-parse', ref), old)
+        for expected, succeeds in ((stale, False), (old, True)):
+            result = subprocess.run(['sh', str(stand.HERE / 'push'),
+                                     '--force-with-lease=' + ref + ':' + expected,
+                                     'fixture', self.branch],
+                                    cwd=self.tree, capture_output=True, text=True)
+            self.assertEqual(result.returncode == 0, succeeds, result.stdout + result.stderr)
+            self.assertEqual(git(remote, 'rev-parse', ref), head if succeeds else old)
         self.assertFalse((self.tree / '.superpowers/stand/state.json').exists())
 
     def test_registered_batch_cannot_fall_back_to_ordinary_push(self):
@@ -441,7 +472,7 @@ print(json.dumps(output))
                        'GLAB_BIN': str(cli)}
         return remote, state_path, environment
 
-    def test_actual_wt_push_bootstraps_then_reuses_native_psc_deploy(self):
+    def test_actual_wt_push_publishes_without_provisioning_psc(self):
         remote, state_path, environment = self.configure_live_cli_fixture()
         def publish():
             return subprocess.run(['wt', 'push', '--', 'origin', self.branch], cwd=self.tree,
@@ -450,39 +481,35 @@ print(json.dumps(output))
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
         result = json.loads(first.stdout)
         self.assertTrue(result['push_succeeded'])
-        self.assertEqual(result['status'], 'subscription-requested')
+        self.assertEqual(result['status'], 'publication-only')
+        self.assertEqual(result['stand'], 'not-requested')
         self.assertEqual(git(remote, 'rev-parse', 'refs/heads/' + self.branch), result['sha'])
-        state = json.loads(state_path.read_text())
-        self.assertEqual(len(state['creates']), 1)
-        enabled = {item['key'] for item in state['creates'][0]['variables'] if item['value']=='true'}
-        self.assertEqual(enabled, {'GLA_DEPLOY_PSC_ADMIN'})
+        self.assertEqual(json.loads(state_path.read_text())['creates'], [])
         duplicate = publish()
         self.assertEqual(duplicate.returncode, 0, duplicate.stdout + duplicate.stderr)
-        self.assertEqual(json.loads(duplicate.stdout)['status'], 'subscription-pending')
-        state.update(label='psc', subscription_status='success',
-                     native_finished='2026-10-14T00:02:00Z')
-        state_path.write_text(json.dumps(state))
+        self.assertEqual(json.loads(duplicate.stdout)['status'], 'publication-only')
         self.commit('lib/admin-layer/features/b.vue', '<template><p>next push</p></template>\n')
         updated = publish()
         self.assertEqual(updated.returncode, 0, updated.stdout + updated.stderr)
-        self.assertEqual(json.loads(updated.stdout)['status'], 'psc-reused')
-        self.assertEqual(len(json.loads(state_path.read_text())['creates']), 1)
+        self.assertEqual(json.loads(updated.stdout)['status'], 'publication-only')
         self.assertEqual(git(remote, 'rev-parse', 'refs/heads/' + self.branch),
                          git(self.tree, 'rev-parse', 'HEAD'))
 
-    def test_actual_wt_push_reports_publication_even_when_api_outcome_is_unknown(self):
+    def test_actual_wt_push_does_not_report_psc_api_failures(self):
         remote, state_path, environment = self.configure_live_cli_fixture()
         state = json.loads(state_path.read_text())
         state['post_fails'] = True
         state_path.write_text(json.dumps(state))
         result = subprocess.run(['wt', 'push', '--', 'origin', self.branch], cwd=self.tree,
                                 env=environment, capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertTrue(json.loads(result.stdout)['push_succeeded'])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload['push_succeeded'])
+        self.assertEqual(payload['status'], 'publication-only')
         self.assertEqual(git(remote, 'rev-parse', 'refs/heads/' + self.branch),
                          git(self.tree, 'rev-parse', 'HEAD'))
-        self.assertEqual(json.loads((self.tree / '.superpowers/stand/state.json').read_text())['phase'],
-                         'creating')
+        self.assertFalse((self.tree / '.superpowers/stand/state.json').exists())
+
 
 
 unittest.main(verbosity=2)

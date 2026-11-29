@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Commit selected paths, push the task branch and open its GitLab MR."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+
+
+def git(root, *args):
+    return subprocess.check_output(['git', '-C', str(root), *args], text=True).strip()
+
+
+def changed(root):
+    return bool(git(root, 'status', '--porcelain', '--untracked-files=all'))
+
+
+def validate_paths(root, paths):
+    if not paths:
+        raise RuntimeError('dirty worktree requires explicit paths; ship never stages implicitly')
+    valid = []
+    for name in paths:
+        path = Path(name)
+        if path.is_absolute() or '..' in path.parts or not path.parts:
+            raise RuntimeError('ship path is outside the worktree: ' + name)
+        if path.parts[0] in {'.superpowers', '.git'} or any(part.startswith('.env') for part in path.parts):
+            raise RuntimeError('ship path is an agent artifact or secret file: ' + name)
+        if not (root / path).exists() and not (root / path).is_symlink():
+            raise RuntimeError('ship path does not exist: ' + name)
+        valid.append(name)
+    return sorted(set(valid))
+
+
+def commit_if_needed(root, message, paths):
+    if not changed(root):
+        if message or paths:
+            raise RuntimeError('commit arguments supplied for a clean worktree')
+        return
+    selected = validate_paths(root, paths)
+    staged = git(root, 'diff', '--cached', '--name-only', '--no-renames').splitlines()
+    if staged and set(staged) != set(selected):
+        raise RuntimeError('existing staged paths differ from explicit ship paths')
+    if not staged:
+        subprocess.run(['git', '-C', str(root), 'add', '--', *selected], check=True)
+    staged = git(root, 'diff', '--cached', '--name-only', '--no-renames').splitlines()
+    if set(staged) != set(selected):
+        raise RuntimeError('unexpected staged paths; ship refuses blanket staging')
+    if not message:
+        raise RuntimeError('dirty worktree requires --message')
+    subprocess.run(['wt', 'commit', '--', '-m', message], cwd=root, check=True)
+    if changed(root):
+        raise RuntimeError('unselected worktree changes remain; ship did not publish them')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--message', help='Conventional Commit message for selected dirty paths')
+    parser.add_argument('paths', nargs='*', help='explicit paths to commit when the worktree is dirty')
+    args = parser.parse_args()
+    root = Path(git(Path.cwd(), 'rev-parse', '--show-toplevel'))
+    branch = git(root, 'branch', '--show-current')
+    if not branch.startswith('DEV-capitalism-slave-'):
+        raise RuntimeError('ship requires an owner-prefixed DEV task branch')
+    commit_if_needed(root, args.message, args.paths)
+    subprocess.run(['wt', 'push', '--', 'origin', branch], cwd=root, check=True)
+    from feature_finalize import find_mr
+    mr = find_mr(root, branch)
+    if mr is None:
+        subprocess.run(['wt', 'mr', '--', 'create', '--target-branch', 'dev',
+                        '--source-branch', branch, '--title', branch, '--fill', '--yes'],
+                       cwd=root, check=True)
+        mr = find_mr(root, branch)
+    if mr is None:
+        raise RuntimeError('MR creation did not yield an unambiguous open MR')
+    result = {'state': 'mr-opened', 'sha': git(root, 'rev-parse', 'HEAD'),
+              'mr': mr.get('iid'), 'url': mr.get('web_url'),
+              'push_succeeded': True, 'stand': 'not-requested', 'ci': 'not-awaited'}
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+        print('wt ship: blocked: ' + str(error), file=sys.stderr)
+        raise SystemExit(1)

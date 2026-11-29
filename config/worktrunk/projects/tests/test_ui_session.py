@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -26,6 +27,62 @@ environment = load('project_environment', ROOT / 'project-environment')
 
 
 class AuthenticationTests(unittest.TestCase):
+    def test_login_action_contract_exposes_next_step_without_credentials(self):
+        result = ui.login_action_contract('p2p', 'payscrow-admin', self.home,
+                                          '/panel', '#panel')
+        self.assertEqual(result['action'], 'login')
+        self.assertEqual(result['next_action'], 'credentials_preflight')
+        self.assertEqual(result['target_route'], '/panel')
+        self.assertEqual(result['target_selector'], '#panel')
+        self.assertNotIn('test-user', json.dumps(result))
+    def test_credentials_preflight_reports_auth_required_without_values(self):
+        with self.assertRaises(ui.ReadinessFailure) as caught:
+            ui.read_credentials('p2p', 'payscrow-admin', self.home)
+        self.assertEqual(caught.exception.reason_code, 'auth_required')
+        self.assertNotIn('test-user', str(caught.exception))
+    def test_login_action_submits_once_and_requires_route_and_selector(self):
+        self.path.write_text('test-user\nprivate-password\n')
+
+        class FakeClient:
+            def __init__(self, websocket_url):
+                self.websocket_url = websocket_url
+                self.calls = []
+                self.evaluations = iter([
+                    {'result': {'value': {'path': '/login', 'target': False,
+                                          'two_factor': False}}},
+                    {'result': {'value': True}},
+                    {'result': {'value': True}},
+                    {'result': {'value': {'path': '/panel', 'target': True,
+                                          'two_factor': False}}},
+                ])
+
+            def call(self, method, params=None):
+                self.calls.append((method, params))
+                if method == 'Runtime.evaluate':
+                    return next(self.evaluations)
+                return {}
+
+            def close(self):
+                self.closed = True
+
+        client = FakeClient('ws://127.0.0.1/devtools')
+        with patch.object(ui, 'cdp_preflight', return_value={'status': 200}), \
+                patch.object(ui, 'CdpClient', return_value=client), \
+                patch.object(ui.time, 'sleep'), \
+                patch('dev_support.http_json',
+                      return_value=(200, {}, [{'type': 'page',
+                                               'webSocketDebuggerUrl': client.websocket_url}])):
+            result = ui.perform_login(
+                'http://127.0.0.1:45085', 'p2p', 'payscrow-admin',
+                self.home, '/panel', '#panel')
+
+        self.assertEqual(result['state'], 'authenticated')
+        self.assertEqual(
+            sum('b.click()' in params['expression']
+                for method, params in client.calls
+                if method == 'Runtime.evaluate'), 1)
+        self.assertTrue(client.closed)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -98,6 +155,17 @@ class AuthenticationTests(unittest.TestCase):
 
 
 class ProfileTests(unittest.TestCase):
+    def test_forms_prepare_the_selected_skin_and_never_use_lk_credentials(self):
+        for app in ('payscrow-form', 'exchange-form'):
+            profile = ui.profile_for(app)
+            steps = environment.profile_steps('p2p', profile)
+            self.assertEqual([s[0] for s in steps],
+                             ['lib/common-layer', 'lib/form-layer', 'apps/' + app])
+            self.assertEqual(ui.authentication('p2p', app, Path('/unused')),
+                             {'state': 'not-applicable'})
+            with self.assertRaises(RuntimeError):
+                environment.profile_steps('ecom', profile)
+
     def test_role_profiles_prepare_common_role_and_selected_app(self):
         for role in ('admin', 'merchant', 'provider'):
             steps = environment.profile_steps('p2p', role + '-ui')

@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Print safe evidence for the active p2p OMP context."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+
+PERSONAL_BUNDLE = Path('/home/q/.config/worktrunk/projects/p2p-frontend/agent-override')
+
+
+def digest(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def active_bundle(root: Path) -> tuple[Path, Path]:
+    entrypoint = root / '.omp' / 'AGENTS.md'
+    if entrypoint.is_file():
+        resolved = entrypoint.resolve()
+        if resolved.is_relative_to(PERSONAL_BUNDLE.resolve()):
+            return PERSONAL_BUNDLE, entrypoint
+        return entrypoint.parent, entrypoint
+    return root / '.agents', root / 'AGENTS.md'
+
+
+def registry_state(root: Path, app: str | None) -> dict[str, object]:
+    if not app:
+        return {'status': 'unknown', 'reason': 'target app was not supplied'}
+    layer = {
+        'payscrow-admin': 'admin',
+        'payscrow-merchant': 'merchant',
+        'payscrow-provider': 'provider',
+        'payscrow-form': 'form',
+        'exchange-form': 'form',
+        'lucky-admin': 'admin',
+        'lucky-merchant': 'merchant',
+    }.get(app)
+    if not layer:
+        return {'status': 'unknown', 'reason': 'target app is outside the known Nuxt layer map'}
+    layer_root = root / 'lib' / f'{layer}-layer'
+    types = root / 'apps' / app / '.nuxt' / 'types'
+    registry = {
+        'imports': types / 'imports.d.ts',
+        'components': types / 'components.d.ts',
+    }
+    config_paths = [layer_root / 'nuxt.config.ts', root / 'apps' / app / 'nuxt.config.ts']
+    existing_configs = [path for path in config_paths if path.is_file()]
+    missing = [name for name, path in registry.items() if not path.is_file()]
+    if missing:
+        status = 'missing'
+    elif existing_configs and max(path.stat().st_mtime_ns for path in existing_configs) > min(
+        path.stat().st_mtime_ns for path in registry.values()
+    ):
+        status = 'stale'
+    else:
+        status = 'generated'
+    return {
+        'status': status,
+        'app': app,
+        'imports': str(registry['imports']),
+        'components': str(registry['components']),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument('root', nargs='?', default='.')
+    parser.add_argument('--app', default=os.environ.get('NUXT_APP'))
+    args = parser.parse_args()
+    root = Path(args.root).resolve()
+    bundle, entrypoint = active_bundle(root)
+    result = {
+        'worktree': str(root),
+        'entrypoint': str(entrypoint),
+        'agents_source': str(bundle),
+        'hashes': {
+            'entrypoint': digest(entrypoint),
+            'p2p_code': digest(bundle / 'rules' / 'p2p-code.md'),
+            'refactor_command': digest(bundle / 'commands' / 'refactor.md'),
+        },
+        'target_nuxt_app': args.app or 'unknown',
+        'registry': registry_state(root, args.app),
+    }
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+
+
+if __name__ == '__main__':
+    main()

@@ -10,9 +10,11 @@ import subprocess
 import sys
 import tempfile
 from resource_guard import reserve_environment
+from dev_support import resource_snapshot
 
 HERE = Path(__file__).resolve().parent
 GUARD = HERE / 'guarded-run'
+FORM_UI = ('form-ui', 'exchange-form-ui')
 LIFECYCLES = {
     'esbuild': {'postinstall': 'node install.js'},
     '@swc/core': {'postinstall': 'node postinstall.js'},
@@ -58,12 +60,14 @@ def dependencies_key(root):
 
 def profile_steps(repo, profile):
     if profile not in {'common-tests', 'admin-tests', 'form-tests', 'merchant-tests', 'provider-tests',
-                       'admin-ui', 'merchant-ui', 'provider-ui', 'commit'}:
+                       'admin-ui', 'merchant-ui', 'provider-ui', 'form-ui', 'exchange-form-ui', 'commit'}:
         fail('unknown environment profile: ' + profile)
     if repo != 'p2p' and profile != 'admin-ui':
         fail('only the ecom admin-ui entrypoint is reviewed')
     role = profile.rsplit('-', 1)[0] if profile != 'commit' else 'admin'
     app = 'apps/payscrow-' + role
+    if profile == 'exchange-form-ui':
+        role, app = 'form', 'apps/exchange-form'
     steps = [('lib/common-layer', ['npm', 'run', 'prepare:common'], ['tsconfig.json'])]
     if role != 'common':
         steps.append(('lib/' + role + '-layer', ['npm', 'run', 'prepare:' + role], ['tsconfig.json']))
@@ -100,6 +104,8 @@ def generated_key(root, directory, depkey):
     dirs = ['lib/common-layer']
     if directory != 'lib/common-layer':
         role = directory.removeprefix('apps/payscrow-') if directory.startswith('apps/payscrow-') else Path(directory).name.removesuffix('-layer')
+        if directory == 'apps/exchange-form':
+            role = 'form'
         dirs.append('lib/' + role + '-layer')
     if directory.startswith('apps/'):
         dirs.append(directory)
@@ -157,7 +163,9 @@ def ready(root, profile, key, repo='p2p'):
     metadata = read_json(dep_stamp) if dep_stamp.exists() else {}
     issue = runtime_issue(root)
     deps = (metadata.get('schema') == 2 and metadata.get('key') == key and
-            metadata.get('native_profile') == 'nuxt-admin' and workspace_links_ready(root))
+            metadata.get('native_profile') in (
+                ('nuxt-form',) if profile in FORM_UI
+                else ('nuxt-admin', 'nuxt-form')) and workspace_links_ready(root))
     commands = profile_steps(repo, profile)
     if profile == 'commit':
         commit_contract(root)
@@ -168,7 +176,7 @@ def ready(root, profile, key, repo='p2p'):
             'required_generated': [target for step in steps for target in step['outputs']],
             'prepare_commands': [step['command'] for step in steps],
             'pending_prepare': [step['command'] for step in steps if not deps or not step['ready']],
-            'runtime_warning': issue, 'dependency_scope': 'nuxt-admin; SQLite native lifecycle is not needed by these profiles'}
+            'runtime_warning': issue, 'dependency_scope': metadata.get('native_profile')}
 
 
 def prepare(root, repo, profile, key):
@@ -214,7 +222,7 @@ def native(root, command):
         fail(f'native command failed ({result.returncode}); no automatic retry: {command}')
 
 
-def install(root, key):
+def install(root, key, *, sqlite=False):
     if read_json(root / 'package.json').get('scripts', {}).get('prepare') != 'husky':
         fail('root prepare is not the reviewed Husky command')
     lock = read_json(root / 'package-lock.json')
@@ -258,9 +266,7 @@ def install(root, key):
         # registry resolved URL. Use its supported name-only policy in that case;
         # the helper still checks every installed version and lifecycle above.
         approvals.add(name + '@' + entry['version'] if entry.get('resolved') else name)
-        # Content/SQLite is enabled in form applications, not the reviewed admin
-        # roots. Do not compile an unrelated database binding for a CSS check.
-        if name == 'better-sqlite3':
+        if name == 'better-sqlite3' and not sqlite:
             continue
         selected.add(name)
     if selected:
@@ -283,12 +289,12 @@ def install(root, key):
                           '--ignore-scripts=false', '--strict-allow-scripts', '--userconfig=' + config.name])
     # Root prepare is Husky, not workspace-wide Nuxt postinstall.
     native(root, ['npm', 'run', 'prepare', '--ignore-scripts'])
-    stamp.write_text(json.dumps({'schema': 2, 'key': key, 'native_profile': 'nuxt-admin'}) + '\n')
+    stamp.write_text(json.dumps({'schema': 2, 'key': key, 'native_profile': 'nuxt-form' if sqlite else 'nuxt-admin'}) + '\n')
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--profile', choices=['admin-ui', 'merchant-ui', 'provider-ui', 'common-tests',
+    p.add_argument('--profile', choices=['admin-ui', 'merchant-ui', 'provider-ui', 'form-ui', 'exchange-form-ui', 'common-tests',
                                         'admin-tests', 'form-tests', 'merchant-tests', 'provider-tests', 'commit'],
                    default='admin-ui')
     p.add_argument('--install', action='store_true')
@@ -308,7 +314,7 @@ def main():
             fail('shared writable dependency/generated path is not an owned environment: ' + location)
     for directory in directories:
         config = root / directory / 'nuxt.config.ts'
-        if config.exists() and '@nuxt/content' in config.read_text():
+        if config.exists() and '@nuxt/content' in config.read_text() and directory not in ('apps/payscrow-form', 'apps/exchange-form'):
             fail('selected profile now enables content/SQLite; review its native requirements rather than skipping that lifecycle')
     if not args.dry_run and (args.install or args.prepare):
         if not args.inside:
@@ -319,9 +325,9 @@ def main():
         reserve_environment(root)
     key = dependencies_key(root)
     status = ready(root, args.profile, key, repo=repo)
-    runner = ('npm run test:' + args.profile.removesuffix('-tests') + ' -- <files>' if args.profile.endswith('-tests')
+    runner = ('wt test -- ' + args.profile.removesuffix('-tests') + ' <repo-relative files>' if args.profile.endswith('-tests')
               else 'wt commit -- <git commit args>' if args.profile == 'commit'
-              else 'npm run dev -w payscrow-' + args.profile.removesuffix('-ui'))
+              else 'npm run dev -w ' + directories[-1].removeprefix('apps/'))
     print(json.dumps({'repository': repo, 'root': str(root), 'profile': args.profile, **status,
                      'install_needed': status['dependencies'] != 'ready', 'runner': runner}, ensure_ascii=False), flush=True)
     if args.dry_run or not (args.install or args.prepare):
@@ -331,7 +337,7 @@ def main():
     state_dir = root / '.superpowers/environment'
     state_dir.mkdir(parents=True, exist_ok=True)
     if args.install and status['dependencies'] != 'ready':
-        install(root, key)
+        install(root, key, sqlite=args.profile in FORM_UI)
     if args.prepare:
         status = ready(root, args.profile, key, repo=repo)
         if status['dependencies'] != 'ready':
@@ -343,6 +349,8 @@ def main():
     print(json.dumps({'repository': repo, 'root': str(root), 'profile': args.profile, **status},
                      ensure_ascii=False), flush=True)
     print('project-environment: requested prerequisites ready')
+    print(json.dumps({'event': 'profile_resources', 'phase': 'cold',
+                      'profile': args.profile, 'resources': resource_snapshot()}), flush=True)
 
 
 if __name__ == '__main__':

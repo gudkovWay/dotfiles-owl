@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Wait for mandatory exact-SHA GitLab MR CI without local verification."""
+import argparse
+import json
+from pathlib import Path
+import sys
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from feature_finalize import ci_requirements, owned_root, snapshot
+from merge_readiness import wait_for_ci
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mr', type=int, required=True)
+    parser.add_argument('--sha')
+    args = parser.parse_args()
+    root = owned_root(Path.cwd())
+    current = snapshot(root)
+    sha = args.sha or current['head']
+    if sha != current['head']:
+        raise RuntimeError('--sha must match the current worktree HEAD')
+    result = wait_for_ci(root, args.mr, current['branch'], sha,
+                         ci_requirements(root, current))
+    print(json.dumps({'state': 'ci-verified', 'mr': args.mr, 'sha': sha, 'ci': result}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError, KeyError, RuntimeError):
+        print('wt wait-ci: blocked: ' + str(sys.exc_info()[1]), file=sys.stderr)
+        raise SystemExit(1)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish owned p2p worktrees and bootstrap PSC only from observed empty state."""
+"""Plan or explicitly bootstrap the PSC stand; never publishes a branch."""
 import argparse
 from contextlib import contextmanager
 from datetime import datetime
@@ -349,14 +349,12 @@ class Stand:
 def publish(root, args):
     subject = Stand(root)
     worktree = subject.worktree
-    if len(args) != 2 or args[0].startswith('-') or args[1] != subject.branch:
-        raise Refused('usage: wt push -- <configured-remote> <current-task-branch>; no force/multiple refspecs')
-    remote, branch = args
+    remote, branch, options = batch.push_args(args, subject.branch)
     worktree.stable()
     worktree.clean()
     batch.git(subject.root, 'remote', 'get-url', '--push', remote)
     if worktree.marker.exists() or worktree.marker.is_symlink():
-        command = [sys.executable, str(HERE / 'batch'), 'push', '--', remote, branch]
+        command = [sys.executable, str(HERE / 'batch'), 'push', '--', *options, remote, branch]
     else:
         # Keep ordinary native hooks; never manufacture or bypass a batch proof.
         for name in ('push.followTags', 'remote.' + remote + '.mirror'):
@@ -368,7 +366,7 @@ def publish(root, args):
                                 text=True, capture_output=True)
         if result.returncode not in (0, 1) or result.stdout.strip() not in {'', 'no', 'false'}:
             raise Refused('recursive submodule publication is outside this flow')
-        command = ['git', 'push', remote, f'refs/heads/{branch}:refs/heads/{branch}']
+        command = ['git', 'push', *options, remote, f'refs/heads/{branch}:refs/heads/{branch}']
         hook = Path(batch.git(subject.root, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks')) / 'pre-push'
         if hook.is_file() and os.access(hook, os.X_OK):
             command = [str(batch.GUARD), '--wait', '60', '--exclusive-key', str(subject.root), '--', *command]
@@ -378,17 +376,9 @@ def publish(root, args):
         if output:
             print(output, file=sys.stderr, end='' if output.endswith('\n') else '\n')
     if result.returncode:
-        raise Refused('Git push failed; no subscription API was created')
-    if remote != 'origin' or not plan['eligible']:
-        return {**subject.result(plan, 'publication-only'), 'push_succeeded': True}
-    push_url = batch.git(subject.root, 'remote', 'get-url', '--push', remote).removesuffix('.git')
-    if push_url not in {'git@' + HOST + ':common/frontend/frontend', WEB}:
-        raise Refused('push succeeded, but remote is not the PSC GitLab project', published=True)
-    try:
-        ensured = subject.ensure()
-    except (Refused, batch.Refused, OSError, ValueError, subprocess.SubprocessError) as exc:
-        raise Refused('push succeeded; automatic stand blocked: ' + str(exc), published=True) from exc
-    return {**ensured, 'push_succeeded': True}
+        raise Refused('Git push failed')
+    return {**subject.result(plan, 'publication-only'), 'push_succeeded': True,
+            'stand': 'not-requested'}
 
 
 def main():
@@ -397,18 +387,11 @@ def main():
     modes.add_argument('--plan', action='store_true', help='read-only committed diff and PSC role selection')
     modes.add_argument('--ensure', action='store_true', help='bootstrap PSC only from successful empty-state evidence')
     parser.add_argument('--wait', type=int, default=180, help='bounded native state-check wait, 0..600 seconds')
-    parser.add_argument('command', nargs='?', choices=['push'])
-    parser.add_argument('args', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if not 0 <= args.wait <= 600:
         parser.error('--wait must be between 0 and 600')
-    if args.command and (args.plan or args.ensure):
-        parser.error('push cannot be combined with --plan/--ensure')
-    if args.command:
-        result = publish(Path.cwd(), args.args)
-    else:
-        subject = Stand(Path.cwd(), wait_seconds=args.wait)
-        result = subject.ensure() if args.ensure else subject.plan()
+    subject = Stand(Path.cwd(), wait_seconds=args.wait)
+    result = subject.ensure() if args.ensure else subject.plan()
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
 
 
