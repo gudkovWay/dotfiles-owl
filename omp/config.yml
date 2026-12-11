@@ -2,6 +2,24 @@ skills:
   customDirectories:
     - /home/q/.omp/agent/skill-bundles/superpowers
     - /home/q/.agents/shared/latent-spaces-brag/skills
+  manualSkills:
+    - "antislop*"
+    - "*codechart*"
+    - "load-context"
+    - "hyperframes*"
+    - "media-use"
+    - "motion-graphics"
+    - "brag"
+    - "comfyui-*"
+    - "mort1d-motion-graphics"
+    - "elevenlabs-living-voice"
+    - "telegram-custom-emoji-mosaic"
+    - "google-colab-gpu"
+    - "design-taste-frontend"
+    - "project-ask"
+    - "storage-map"
+    - "test-driven-development"
+    - "verification-before-completion"
   ignoredSkills:
     - using-superpowers
     - brainstorming

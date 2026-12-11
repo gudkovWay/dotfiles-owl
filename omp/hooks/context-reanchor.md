@@ -6,7 +6,7 @@
   `hub` не shell-команда: не пытаться запускать `hub jobs/list/ps` через bash.
 - Где лежат знания: `skill://storage-map` (структура `~/storage`),
   `skill://project-ask` (проекты и их решения), `~/.agents/skills/kisa/knowledge/`
-  (снимки каталога KISA). Досье choirboy уже в контексте — не перечитывать.
+  (снимки каталога KISA). Досье Choirboy читать адресно через AI Memory.
 - Действующие правила: `rule://delegation-pipeline` — самостоятельно текущей
   LLM; дети и Golem только по явному запуску человеком для текущей задачи.
   `rule://no-autotests` и `skill://repository-testing` определяют проверку
