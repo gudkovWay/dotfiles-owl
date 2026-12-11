@@ -47,10 +47,6 @@ link() {                       # link <источник в репе> <куда>
 }
 
 # Scoped deployment must not relink unrelated desktop configs or restart services.
-if [[ ${1:-} == --omp-document ]]; then
-  shift
-  exec python3 "$REPO/omp/install-document.py" "$@"
-fi
 
 # ── ~/.config ──────────────────────────────────────────────────────────────
 while IFS= read -r -d '' f; do
@@ -68,9 +64,9 @@ link vendor/noctalia-openrgb-sync/noctalia-openrgb-sync.sh \
      "$CONFIG/hypr/scripts/noctalia-openrgb-sync.sh"
 
 # ── systemd --user ─────────────────────────────────────────────────────────
-for u in "$REPO"/systemd/user/*; do
-  link "systemd/user/$(basename "$u")" "$CONFIG/systemd/user/$(basename "$u")"
-done
+while IFS= read -r -d '' u; do
+  link "$u" "$CONFIG/${u#systemd/}"
+done < <(git -C "$REPO" ls-files -z -- systemd/user)
 link vendor/noctalia-gamepad-launcher/systemd/gamepad-gesture.service \
      "$CONFIG/systemd/user/gamepad-gesture.service"
 for u in path service; do
@@ -78,29 +74,22 @@ for u in path service; do
        "$CONFIG/systemd/user/noctalia-openrgb-sync.$u"
 done
 
-# ── ~/.local/bin и ~/.claude ───────────────────────────────────────────────
+# ── ~/.local/bin ───────────────────────────────────────────────────────────
 for b in "$REPO"/local/bin/*; do
   link "local/bin/$(basename "$b")" "$HOME/.local/bin/$(basename "$b")"
 done
-link claude/settings.json "$HOME/.claude/settings.json"
-link claude/CLAUDE.md     "$HOME/.claude/CLAUDE.md"
-link claude/hooks         "$HOME/.claude/hooks"
 
 # ── Тема курсора и совместимый Xcursor fallback ─────────────────────────────
 link local/share/icons/Dot-Dark "$HOME/.local/share/icons/Dot-Dark"
 link local/share/icons/Dot-Dark "$HOME/.icons/Dot-Dark"
 
 # ── OMP ────────────────────────────────────────────────────────────────────
-# Только отслеживаемые расширения и authored workflow-файлы. Базы, сессии,
+# Авторенные workflow-файлы и обязательные расширения. Базы, сессии,
 # receipts, provider config и секреты ~/.omp остаются локальными.
 # Skills-only defaults: a real local config (including models/providers) wins.
 link omp/config.yml "$HOME/.omp/agent/config.yml"
 link omp/SYSTEM_TEMPLATE.md "$HOME/.omp/agent/SYSTEM_TEMPLATE.md"
 link omp/lsp.json "$HOME/.omp/agent/lsp.json"
-link omp/extensions/statusline-path.ts "$HOME/.omp/agent/extensions/statusline-path.ts"
-link omp/extensions/document-markdown "$HOME/.omp/agent/extensions/document-markdown"
-link omp/extensions/prompt-card "$HOME/.omp/agent/extensions/prompt-card"
-link omp/extensions/image-links.ts "$HOME/.omp/agent/extensions/image-links.ts"
 link omp/extensions/jev-shadow.ts "$HOME/.omp/agent/extensions/jev-shadow.ts"
 link omp/herdr-local-files "$HOME/.local/share/omp/herdr-local-files"
 # Источник апрува — только установленная root-owned копия, не editable checkout.

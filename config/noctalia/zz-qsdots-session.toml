@@ -1,0 +1,67 @@
+# Session menu: quickshell-dots' round-button grid, two symmetric rows of three.
+#
+# Row 1: Lock, Log out, Reboot
+# Row 2: Shut down, Screen off, Reboot to Windows
+#
+# The two custom entries are plain `command` actions, so they run exactly as the
+# old power menu ran them: the monitor script for screen off, and efibootmgr
+# setting the Windows boot entry (0004) for the next start before rebooting.
+
+[shell.session]
+grid = true
+grid_columns = 3
+show_shortcuts = false
+
+    [[shell.session.actions]]
+    action = "lock"
+    countdown_seconds = 0.0
+    enabled = true
+    label = "Lock"
+    shortcut = "1"
+    variant = "default"
+
+    [[shell.session.actions]]
+    action = "command"
+    command = "uwsm stop"
+    countdown_seconds = 0.0
+    enabled = true
+    glyph = "logout"
+    label = "Log out"
+    shortcut = "2"
+    variant = "default"
+
+    [[shell.session.actions]]
+    action = "reboot"
+    countdown_seconds = 0.0
+    enabled = true
+    label = "Reboot"
+    shortcut = "3"
+    variant = "default"
+
+    [[shell.session.actions]]
+    action = "shutdown"
+    countdown_seconds = 0.0
+    enabled = true
+    label = "Shut down"
+    shortcut = "4"
+    variant = "destructive"
+
+    [[shell.session.actions]]
+    action = "command"
+    command = "/home/q/.config/hypr/scripts/monitors.sh off"
+    countdown_seconds = 0.0
+    enabled = true
+    glyph = "device-desktop-off"
+    label = "Screen off"
+    shortcut = "5"
+    variant = "default"
+
+    [[shell.session.actions]]
+    action = "command"
+    command = "/usr/bin/pkexec /usr/bin/efibootmgr --bootnext 0004 && /usr/bin/systemctl reboot"
+    countdown_seconds = 3.0
+    enabled = true
+    glyph = "brand-windows"
+    label = "Reboot to Windows"
+    shortcut = "6"
+    variant = "destructive"

@@ -1,0 +1,67 @@
+# qsdots bar — one slim top bar, replacing the mina ornament plates.
+#
+# Fallback: mina-top and mina-left stay defined (zz-mina-bars.toml) and are only
+# disabled here. Set `enabled = true` on both, and `enabled = false` on qsdots,
+# to go back to the skin bars.
+#
+# Layout follows quickshell-dots: logo + workspace dots on the left; language,
+# network, bluetooth, volume, tray, clock and power on the right; workspaces and
+# clock sit in their own pills. Everything else is a plain glyph.
+
+[bar]
+order = ["qsdots", "mina-top", "mina-left", "default"]
+
+[bar.qsdots]
+enabled = true
+position = "top"
+thickness = 42
+layer = "top"
+background_opacity = 0.70
+compositor_blur = true
+border_width = 0.0
+shadow = false
+radius = 0
+radius_top_left = 0
+radius_top_right = 0
+radius_bottom_left = 0
+radius_bottom_right = 0
+concave_edge_corners = false
+margin_ends = 0
+margin_edge = 0
+margin_opposite_edge = 0
+padding = 10
+widget_spacing = 6
+reserve_space = true
+auto_hide = false
+scale = 1.0
+font_scale = 1.0
+font_family = "Maple Mono"
+font_weight = 500
+widget_capsule_default = false
+hover_highlight = true
+color = "#e6edf3"
+start = ["launcher", "group:ws"]
+center = []
+end = ["keyboard_layout", "network", "bluetooth", "volume", "tray", "group:clock", "session"]
+
+    [[bar.qsdots.capsule_group]]
+    border = ""
+    fill = "surface_container"
+    id = "ws"
+    members = ["workspaces"]
+    opacity = 0.55
+    padding = 6.0
+
+    [[bar.qsdots.capsule_group]]
+    border = ""
+    fill = "surface_container"
+    id = "clock"
+    members = ["clock"]
+    opacity = 0.75
+    padding = 8.0
+
+[bar.mina-top]
+enabled = false
+
+[bar.mina-left]
+enabled = false
