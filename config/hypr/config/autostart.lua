@@ -12,15 +12,23 @@ hl.on("hyprland.start", function()
   -- ОС; trim_threshold=2 МиБ возвращает вершины арен; arena_max=2 ограничивает
   -- число арен. Ряд роста: ~/.local/state/noctalia-leak/samples.log.
   -- Sacrifice loads separately; frame failures must not prevent shell startup.
-  -- Оболочка: Noctalia v5.7.0 (нативный C++/GLES2 форк, ~200 MiB RAM).
-  -- Встроенные: бар, лаунчер, MediaShade+tmus, статичные обои+audio FX,
-  -- polkit-агент, буфер обмена, OSD, локскрин.
-  -- Откат к quickshell: закомментировать строку ниже и вернуть
-  -- require("config.quickshell") в hyprland.lua + awww-daemon/hyprpolkitagent.
-  hl.exec_cmd("hyprpm reload -n; exec /home/q/.local/bin/noctalia-session")
+  -- Оболочка теперь quickshell (config/quickshell.lua). hyprpm reload нужен для
+  -- рамок/скинов (Hyprland-плагины), поэтому он остался отдельной строкой.
+  hl.exec_cmd("hyprpm reload -n")
+  -- Откат к noctalia: раскомментировать строку ниже и закомментировать
+  -- автозапуск quickshell в config/quickshell.lua.
+  -- hl.exec_cmd("hyprpm reload -n; exec /home/q/.local/bin/noctalia-session")
   hl.exec_cmd("hyprctl plugin load /home/q/.local/lib/kitty-skins/mina-sacrifice-r2/libmina-sacrifice.so; hyprctl plugin load /home/q/.local/lib/kitty-skins/libbamboo-02-f449388eea999b275179c3be1bee5ddf5e7b375428dc5575d684fe90d6bebec6.so; hyprctl eval \"require('config.system_design_frame').apply()\"")
-  -- awww-daemon / hyprpolkitagent / cliphist отключены: Noctalia v5.7 ведёт
-  -- статичные обои (с автопаузой при видео skwd-wall), polkit и clipboard нативно.
+  -- ── стек quickshell ─────────────────────────────────────────────────
+  -- Обои: awww-daemon держит текущие обои и переживает рестарт оболочки
+  -- (кэш ~/.cache/awww). Пикер и шейдерные переходы работают через него.
+  hl.exec_cmd("awww-daemon")
+  -- cliphist наполняется двумя вотчерами: текст и картинки.
+  hl.exec_cmd("wl-paste --type text --watch cliphist store")
+  hl.exec_cmd("wl-paste --type image --watch cliphist store")
+  -- polkit-агент: без него не будет графических запросов на авторизацию
+  -- (hyprpolkitagent ставится пакетом, путь фиксированный).
+  hl.exec_cmd("/home/q/.config/hypr/scripts/respawn.sh /usr/lib/hyprpolkitagent/hyprpolkitagent")
   -- Night light: owned by systemd user unit hyprsunset.service
   -- (uses custom hyprsunset-output-0.4.0 with HYPRSUNSET_OUTPUT=DP-2).
   -- Removed duplicate respawn.sh launch to avoid CTM manager conflict.

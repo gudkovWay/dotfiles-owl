@@ -43,8 +43,9 @@ hl.bind(mainMod .. " + L", hl.dsp.focus({ direction = "right" }))
 hl.bind(mainMod .. " + K", hl.dsp.focus({ direction = "up" }))
 hl.bind(mainMod .. " + J", hl.dsp.focus({ direction = "down" }))
 hl.bind("ALT + Tab", hl.dsp.window.cycle_next())
--- Shell-specific binds (Tab overview/switcher, Shift+L lock, Z/X/V/N/M/W/OSD) live in
--- config/noctalia_binds.lua (or config/quickshell.lua when rolling back) to avoid duplicate binds.
+-- Quickshell: overview вместо переключателя окон noctalia (сам переключатель —
+-- лаунчер с запросом "@": `qs ipc call launcher search "@"`).
+hl.bind(mainMod .. " + Tab", hl.dsp.global("quickshell:overview"))
 
 -- Move active window around workspaces & monitors
 hl.bind(mainMod .. " + SHIFT + Up", hl.dsp.window.move({ direction = "u" }))
@@ -53,7 +54,10 @@ hl.bind(mainMod .. " + SHIFT + Left", hl.dsp.window.move({ direction = "l" }))
 hl.bind(mainMod .. " + SHIFT + Down", hl.dsp.window.move({ direction = "d" }))
 --# Vim-style window move
 hl.bind(mainMod .. " + SHIFT + K", hl.dsp.window.move({ direction = "u" }))
--- Super+Shift+L lock bind lives in config/noctalia_binds.lua (or config/quickshell.lua).
+-- rice: Super+Shift+L — системная клавиша. Вимо-перенос вправо остаётся на
+-- Super+Shift+Right, поэтому алиас ниже уступает локскрину.
+-- hl.bind(mainMod .. " + SHIFT + L", hl.dsp.window.move({ direction = "r" }))
+hl.bind(mainMod .. " + SHIFT + L", hl.dsp.global("quickshell:lock"))
 hl.bind(mainMod .. " + SHIFT + H", hl.dsp.window.move({ direction = "l" }))
 hl.bind(mainMod .. " + SHIFT + J", hl.dsp.window.move({ direction = "d" }))
 hl.bind(mainMod .. " + SHIFT + mouse_up", hl.dsp.window.move({ monitor = "-1" }))
@@ -101,13 +105,38 @@ hl.bind(mainMod .. " + C", hl.dsp.exec_cmd(launchPrefix .. CALCULATOR))
 hl.bind(mainMod .. " + B", hl.dsp.exec_cmd(launchPrefix .. BROWSER))
 hl.bind("XF86Calculator", hl.dsp.exec_cmd(launchPrefix .. CALCULATOR))
 hl.bind("CONTROL + SHIFT + Escape", hl.dsp.exec_cmd(launchPrefix .. TERMINAL .. " -e btop"))
+hl.bind(mainMod .. " + Z", hl.dsp.exec_cmd("/home/q/.local/bin/qs ipc call settings toggle"))
+hl.bind(mainMod .. " + X", hl.dsp.exec_cmd("/home/q/.local/bin/qs ipc call quicksettings toggle"))
 hl.bind(mainMod .. " + D", hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/apps-open.py"))
 -- Кинолента: тот же пикер, что открывается тряской пада, но по всем
 -- разобранным играм (Steam + desktop entries), а не только по списку
 -- ~/.config/hypr/games.toml. Пад открывает --mode curated.
 -- Откат: вернуть "$HOME/.config/hypr/scripts/games-open.py all" (файл на месте).
 hl.bind(mainMod .. " + G", hl.dsp.exec_cmd("$HOME/.local/bin/filmstrip-picker --toggle --mode all"))
--- Shell panel/OSD/media-shade/wallpaper binds live in config/noctalia_binds.lua (or config/quickshell.lua).
+hl.bind(mainMod .. " + period", hl.dsp.exec_cmd("/home/q/.local/bin/qs ipc call launcher search ':'"))
+hl.bind(mainMod .. " + ALT + L", hl.dsp.global("quickshell:lock"))
+-- quickshell не умеет deep-link на страницу календаря: открываем быстрые настройки.
+hl.bind(mainMod .. " + ALT + C", hl.dsp.exec_cmd("/home/q/.local/bin/qs ipc call quicksettings toggle"))
+-- Обои: полноэкранный portal-пикер (`wallpaper-picker`, свой процесс).
+-- Панели в плагине больше нет; тот же лаунчер открывает плитка в баре.
+-- Пикер обоев теперь один — из rice: Super+Shift+W (quickshell).
+-- Старый портал-пикер выключен; строка ниже — откат.
+-- hl.bind(mainMod .. " + ALT + W", hl.dsp.exec_cmd("$HOME/.local/bin/wallpaper-picker --toggle"))
+-- Панель скинов wallpaper-studio — плагин noctalia; в quickshell аналога нет.
+-- Пикер обоев оболочки: SUPER + SHIFT + W (см. config/quickshell.lua).
+-- hl.bind(mainMod .. " + ALT + SHIFT + W", hl.dsp.exec_cmd(noctCall .. "panel-toggle q/wallpaper-studio:skins"))
+hl.bind(mainMod .. " + ALT + P", hl.dsp.exec_cmd("/home/q/.local/bin/qs ipc call powermenu toggle"))
+hl.bind(mainMod .. " + ALT + B", hl.dsp.exec_cmd("/home/q/.local/bin/qs ipc call quicksettings toggle"))
+hl.bind(mainMod .. " + ALT + O", hl.dsp.exec_cmd("/home/q/.local/bin/qs ipc call quicksettings toggle"))
+hl.bind(mainMod .. " + ALT + N", hl.dsp.exec_cmd("/home/q/.local/bin/qs ipc call quicksettings toggle"))
+-- Разбор сессий: панель плагина q/ai-triage (счётчик живёт в баре справа).
+-- Панель q/ai-triage — плагин noctalia; в quickshell аналога нет.
+-- Лимиты моделей: панель quickshell (modules/limits), тот же слот, что у q/ai-triage.
+hl.bind(mainMod .. " + ALT + A", hl.dsp.exec_cmd("/home/q/.local/bin/qs ipc call limits toggle"))
+-- Музыка: панель плагина q/tmus — библиотека, очередь, поиск.
+-- Библиотека tmus — теперь панель quickshell (modules/media/TmusPane.qml):
+-- очередь, поиск, библиотека прямо из демона, в оформлении rice.
+hl.bind(mainMod .. " + ALT + M", hl.dsp.exec_cmd("/home/q/.local/bin/qs ipc call mediashade queue"))
 
 ---------------------------
 ---- HARDWARE CONTROLS ----
@@ -130,7 +159,11 @@ end, { description = "OMP effort in Tern", repeating = false })
 hl.on("window.active", updateTernEffortBind)
 updateTernEffortBind()
 
--- Audio & Brightness OSD binds live in config/noctalia_binds.lua (or config/quickshell.lua).
+-- Audio
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("/home/q/.config/hypr/scripts/qs-osd.sh volume raise"), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("/home/q/.config/hypr/scripts/qs-osd.sh volume lower"), { locked = true, repeating = true })
+hl.bind("XF86AudioMute", hl.dsp.exec_cmd("/home/q/.config/hypr/scripts/qs-osd.sh volume mute"), { locked = true })
+hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("/home/q/.config/hypr/scripts/qs-osd.sh mic mute"), { locked = true })
 
 -- Media — прибито к tmus напрямую, а не через `noctalia msg media`.
 --
@@ -155,7 +188,9 @@ hl.bind("XF86AudioNext", hl.dsp.exec_cmd(tmus .. "next"), { locked = true, repea
 hl.bind("XF86AudioPrev", hl.dsp.exec_cmd(tmus .. "prev"), { locked = true, repeating = true })
 hl.bind("XF86AudioStop", hl.dsp.exec_cmd(tmus .. "stop"), { locked = true })
 
--- Brightness OSD binds live in config/noctalia_binds.lua (or config/quickshell.lua).
+-- Brightness
+hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("/home/q/.config/hypr/scripts/qs-osd.sh brightness raise"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("/home/q/.config/hypr/scripts/qs-osd.sh brightness lower"), { locked = true, repeating = true })
 
 -------------------
 ---- UTILITIES ----
@@ -169,7 +204,13 @@ hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd("/home/q/.config/hypr/scripts/scr
 -- Theming and Wallpaper
 -- hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(noctCall .. "panel-toggle wallpaper"))
 
--- Clipboard & Notifications binds live in config/noctalia_binds.lua (or config/quickshell.lua).
+-- Clipboard
+hl.bind(mainMod .. " + V", hl.dsp.exec_cmd("/home/q/.local/bin/qs ipc call clipboard toggle"))
+
+-- Notifications
+hl.bind(mainMod .. " + N", hl.dsp.global("quickshell:notifcenter"))
+-- DND-режим: тумблер «не беспокоить», уведомления перестают всплывать
+hl.bind(mainMod .. " + ALT + D", hl.dsp.exec_cmd("/home/q/.local/bin/qs ipc call notifs dnd toggle"))
 
 -------------------------------
 ---- WORKSPACES & MONITORS ----
@@ -219,4 +260,4 @@ hl.bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 -- are gone: two of them drew on the same layers.
 -- Music effects panel: the shell's media popout (its tune button opens the
 -- effects page with every wallpaper effect).
--- SUPER + SHIFT + M lives in config/noctalia_binds.lua (or config/quickshell.lua).
+hl.bind("SUPER + SHIFT + M", hl.dsp.exec_cmd("/home/q/.local/bin/qs ipc call media toggle"))

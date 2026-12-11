@@ -20,6 +20,5 @@ require("noctalia").apply_theme()
 
 require("config.system_design_frame").apply()
 
--- Оболочка: Noctalia v5.7.0 (автозапуск в autostart.lua, байнды поверх binds.lua).
--- Для отката к quickshell вернуть require("config.quickshell").
-require("config.noctalia_binds")
+-- Оболочка: автозапуск + байнды на quickshell (после binds, чтобы перекрывать их).
+require("config.quickshell")
