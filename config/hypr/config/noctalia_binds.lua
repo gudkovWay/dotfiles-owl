@@ -23,13 +23,14 @@ hl.bind("SUPER + ALT + O", hl.dsp.exec_cmd(noct .. "panel-toggle control-center 
 hl.bind("SUPER + ALT + N", hl.dsp.exec_cmd(noct .. "panel-toggle control-center network"))
 hl.bind("SUPER + ALT + A", hl.dsp.exec_cmd(noct .. "panel-toggle q/ai-triage:ai-triage-panel"))
 
--- Media Shade + tmus queue (native MediaShadePanel)
+-- Media Shade + tmus queue + compact bar MediaPopout (1:1 with Quickshell)
 hl.bind("SUPER + M", hl.dsp.exec_cmd(noct .. "panel-toggle media-shade"))
 hl.bind("SUPER + ALT + M", hl.dsp.exec_cmd(noct .. "panel-toggle media-shade queue"))
+hl.bind("SUPER + SHIFT + M", hl.dsp.exec_cmd(noct .. "panel-toggle media-popout"))
 
--- Wallpaper (Skwd Wall picker + Noctalia static cycling)
+-- Wallpaper (Skwd Wall video/WE picker + Quickshell-style native horizontal bottom carousel)
 hl.bind("SUPER + SHIFT + W", hl.dsp.exec_cmd(HOME .. "/.local/bin/skwd-wall-v2"))
-hl.bind("SUPER + ALT + W", hl.dsp.exec_cmd(noct .. "panel-toggle wallpaper"))
+hl.bind("SUPER + ALT + W", hl.dsp.exec_cmd(noct .. "panel-toggle wallpaper-strip"))
 hl.bind("SUPER + ALT + bracketright", hl.dsp.exec_cmd(noct .. "wallpaper-next"))
 hl.bind("SUPER + ALT + bracketleft", hl.dsp.exec_cmd(noct .. "wallpaper-previous"))
 
